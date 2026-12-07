@@ -25,9 +25,13 @@
       -webkit-text-size-adjust: 100%;
     }
     a { color: var(--ek-clair); }
+    /* Bannière EKAYE en tête, bord à bord (elle annule le padding de 16 px du body), comme le
+       registre de vente et la fiche d'intervention. Image commune servie à la racine du site. */
+    .banniere { display: block; width: calc(100% + 32px); max-width: none; margin: -16px -16px 14px;
+      max-height: 180px; object-fit: cover; }
     header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
     header h1 { font-size: 19px; color: #e8d8b0; flex: 1; }
-    header h1 .version { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 4px; letter-spacing: .02em; }
+    header h1 .version, header h1 .date-version { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 4px; letter-spacing: .02em; }
     /* Le script et sa date sur leur propre ligne, sous le titre : à la suite, ils pousseraient
        les boutons Classeur et ↻ hors de l'écran du téléphone (comme Stock Atelier, 26/11). */
     #version-script { display: block; margin-left: 0; margin-top: 2px; white-space: nowrap; letter-spacing: 0; }
@@ -154,10 +158,11 @@
   </style>
 </head>
 <body>
+  <img class="banniere" src="/banniere.jpg" alt="EKAYE — Luminaire en vitrail sur mesure à Libourne" onerror="this.remove()">
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version : à changer à chaque mise en ligne (AAAA.MM.JJ, suffixe -2, -3… le même jour). -->
-    <h1>Trajets IK <span class="version">v2026.11.26</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v2026.12.07</span><span class="date-version"> · 07/12/2026 13:31</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
