@@ -180,7 +180,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v8</span><span class="date-version"> · 07/12/2026 14:05</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v9</span><span class="date-version"> · 07/12/2026 14:19</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -453,10 +453,17 @@
       $('b-classeur').href = etat.urlClasseur || '#';
       dessinerTout();
       afficher(ongletCourant);
+      chargerClients();
     }).catch(function (err) {
       $('chargement').textContent = 'Impossible de charger : ' + err.message;
       $('etat').textContent = 'Hors service';
     });
+  }
+
+  /* Clients du CRM EKAYE (registre + Découverte), chargés après le reste : la page n'attend
+     pas. On tape le nom d'un client dans Départ ou Arrivée, son adresse remplit le champ (07/12). */
+  function chargerClients() {
+    appel('clients').then(function (rep) { etat.clients = rep.clients || []; }).catch(function () {});
   }
 
   function dessinerTout() {
@@ -600,7 +607,14 @@
       if (mots.length && !correspond(k, mots)) return;
       res.push({ valeur: k, sous: compte[k] + ' trajet' + (compte[k] > 1 ? 's' : ''), type: 'Déjà fait' });
     });
-    return res.slice(0, mots.length ? 6 : 8);
+    res = res.slice(0, mots.length ? 6 : 8);
+    // Clients du CRM : seulement quand on tape (jamais toute la liste au toucher)
+    if (mots.length) {
+      (etat.clients || []).filter(function (c) { return correspond(c.nom, mots); }).slice(0, 5).forEach(function (c) {
+        res.push({ valeur: c.nom, sous: c.adresse, type: 'Client', remplir: c.adresse });
+      });
+    }
+    return res;
   }
 
   function chercherAdresses(saisie) {
@@ -663,7 +677,7 @@
   function choisirSuggestion(champ, i) {
     var s = auto[champ].liste[i];
     if (!s) return;
-    $(champ).value = s.valeur;
+    $(champ).value = s.remplir || s.valeur;
     fermerSuggestions(champ);
     if (champ === 't-arrivee') {
       var l = lieu(s.valeur);
