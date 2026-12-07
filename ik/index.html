@@ -89,7 +89,7 @@
     .inverser { height: 46px; width: 44px; margin-bottom: 0; border-radius: 10px; border: 0.5px solid var(--border);
       background: var(--bg-card2); color: var(--ek-clair); font-size: 18px; cursor: pointer; align-self: center; }
 
-    /* Saisie automatique de l'arrivée (07/12) : lieux connus, destinations passées, puis
+    /* Saisie automatique du départ et de l'arrivée (07/12) : lieux connus, destinations passées, puis
        adresses de la Base Adresse Nationale. Liste maison : le <datalist> natif est capricieux
        sur téléphone. */
     .auto { position: relative; }
@@ -180,7 +180,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version : à changer à chaque mise en ligne (AAAA.MM.JJ, suffixe -2, -3… le même jour). -->
-    <h1>Trajets IK <span class="version">v2026.12.07-2</span><span class="date-version"> · 07/12/2026 14:00</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v2026.12.07-3</span><span class="date-version"> · 07/12/2026 14:03</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -206,7 +206,11 @@
       <div class="itineraire">
         <div class="champs">
           <label for="t-depart">Départ</label>
-          <input id="t-depart" list="liste-lieux" autocomplete="off" placeholder="Lieu ou adresse">
+          <div class="auto">
+            <input id="t-depart" autocomplete="off" placeholder="Lieu ou adresse — tape pour chercher"
+                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="t-sugg-depart">
+            <div class="suggestions" id="t-sugg-depart" role="listbox" hidden></div>
+          </div>
           <label for="t-arrivee">Arrivée</label>
           <div class="auto">
             <input id="t-arrivee" autocomplete="off" placeholder="Lieu ou adresse — tape pour chercher"
@@ -556,14 +560,14 @@
     $('t-memoriser').hidden = !a || !!lieu(a);
   }
 
-  /* ── Saisie automatique de l'arrivée (07/12) ───────────────────────────────
+  /* ── Saisie automatique du départ et de l'arrivée (07/12) ───────────────────────────────
      1. lieux mémorisés (nom ou adresse), les plus utilisés d'abord ;
      2. destinations déjà faites qui ne sont pas des lieux mémorisés ;
      3. adresses de la Base Adresse Nationale (Géoplateforme IGN, gratuite, sans clé),
         classées autour de Libourne. Seul le texte tapé part vers ce service. */
   var URL_ADRESSES = 'https://data.geopf.fr/geocodage/search';
   var AUTOUR = { lat: 44.915, lon: -0.243 };   // Libourne
-  var auto = { liste: [], index: -1, minuterie: null, n: 0, cache: {} };
+  var auto = { cache: {} };
 
   function sansAccents(s) {
     return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -573,19 +577,24 @@
     return mots.every(function (m) { return t.indexOf(m) >= 0; });
   }
 
-  function suggestionsLocales(saisie) {
+  /* Départ : tous les lieux (atelier compris) et les lieux déjà quittés ou atteints.
+     Arrivée : lieux hors atelier quand le champ est vide, et destinations passées. */
+  function suggestionsLocales(champ, saisie) {
     var mots = sansAccents(saisie).split(/\s+/).filter(Boolean);
+    var depart = champ === 't-depart';
     var vus = {}, res = [];
     etat.lieux.slice().sort(function (a, b) { return (b.usages || 0) - (a.usages || 0); }).forEach(function (l) {
-      if (l.nom === etat.departHabituel && mots.length === 0) return;
+      if (!depart && l.nom === etat.departHabituel && mots.length === 0) return;
       if (mots.length && !correspond(l.nom + ' ' + (l.adresse || ''), mots)) return;
       vus[l.nom.toLowerCase()] = true;
       res.push({ valeur: l.nom, sous: l.adresse || '', type: 'Lieu' });
     });
     var compte = {};
     etat.trajets.forEach(function (t) {
-      var k = String(t.arrivee || '').trim();
-      if (k && !vus[k.toLowerCase()]) compte[k] = (compte[k] || 0) + 1;
+      (depart ? [t.depart, t.arrivee] : [t.arrivee]).forEach(function (v) {
+        var k = String(v || '').trim();
+        if (k && !vus[k.toLowerCase()]) compte[k] = (compte[k] || 0) + 1;
+      });
     });
     Object.keys(compte).sort(function (a, b) { return compte[b] - compte[a]; }).forEach(function (k) {
       if (mots.length && !correspond(k, mots)) return;
@@ -610,77 +619,93 @@
     }).catch(function () { return null; });
   }
 
-  function dessinerSuggestions(liste, info) {
-    var boite = $('t-suggestions');
-    auto.liste = liste; auto.index = -1;
-    if (!liste.length && !info) { fermerSuggestions(); return; }
+  /* Un état par champ : fermer la liste du Départ n'annule pas la recherche de l'Arrivée. */
+  var BOITES = { 't-depart': 't-sugg-depart', 't-arrivee': 't-suggestions' };
+  Object.keys(BOITES).forEach(function (champ) { auto[champ] = { liste: [], index: -1, minuterie: null, n: 0 }; });
+
+  function dessinerSuggestions(champ, liste, info) {
+    var a = auto[champ], boite = $(BOITES[champ]);
+    a.liste = liste; a.index = -1;
+    if (!liste.length && !info) { fermerSuggestions(champ); return; }
     boite.innerHTML = liste.map(function (s, i) {
       return '<button type="button" role="option" data-sugg="' + i + '"><span class="s-type">' + echapper(s.type) + '</span>' +
         echapper(s.valeur) + (s.sous ? '<span class="s-sous">' + echapper(s.sous) + '</span>' : '') + '</button>';
     }).join('') + (info ? '<div class="s-info">' + echapper(info) + '</div>' : '');
     boite.hidden = false;
-    $('t-arrivee').setAttribute('aria-expanded', 'true');
+    $(champ).setAttribute('aria-expanded', 'true');
   }
-  function fermerSuggestions() {
-    clearTimeout(auto.minuterie); auto.n++;
-    $('t-suggestions').hidden = true;
-    $('t-arrivee').setAttribute('aria-expanded', 'false');
-    auto.liste = []; auto.index = -1;
+  function fermerSuggestions(champ) {
+    var a = auto[champ];
+    clearTimeout(a.minuterie); a.n++;
+    $(BOITES[champ]).hidden = true;
+    $(champ).setAttribute('aria-expanded', 'false');
+    a.liste = []; a.index = -1;
   }
 
-  function proposer() {
-    var saisie = $('t-arrivee').value;
-    var locales = suggestionsLocales(saisie);
-    var n = ++auto.n;
-    clearTimeout(auto.minuterie);
-    if (saisie.trim().length < 3) { dessinerSuggestions(locales); return; }
-    dessinerSuggestions(locales, 'Recherche d\'adresses…');
-    auto.minuterie = setTimeout(function () {
+  function proposer(champ, tout) {
+    var a = auto[champ], saisie = tout ? '' : $(champ).value;
+    var locales = suggestionsLocales(champ, saisie);
+    var n = ++a.n;
+    clearTimeout(a.minuterie);
+    if (saisie.trim().length < 3) { dessinerSuggestions(champ, locales); return; }
+    dessinerSuggestions(champ, locales, 'Recherche d\'adresses…');
+    a.minuterie = setTimeout(function () {
       chercherAdresses(saisie).then(function (adresses) {
-        if (n !== auto.n) return;
+        if (n !== a.n) return;
         var deja = {};
         locales.forEach(function (s) { deja[sansAccents(s.valeur)] = true; });
         var liste = locales.concat((adresses || []).filter(function (s) { return !deja[sansAccents(s.valeur)]; }));
-        dessinerSuggestions(liste, adresses === null ? 'Adresses indisponibles (réseau).' : (liste.length ? '' : 'Aucune suggestion : garde ta saisie.'));
+        dessinerSuggestions(champ, liste, adresses === null ? 'Adresses indisponibles (réseau).' : (liste.length ? '' : 'Aucune suggestion : garde ta saisie.'));
       });
     }, 250);
   }
 
-  function choisirSuggestion(i) {
-    var s = auto.liste[i];
+  function choisirSuggestion(champ, i) {
+    var s = auto[champ].liste[i];
     if (!s) return;
-    $('t-arrivee').value = s.valeur;
-    fermerSuggestions();
-    var l = lieu(s.valeur);
-    if (l && l.categorie && !etat.categorie) { etat.categorie = l.categorie; dessinerCategories(); }
+    $(champ).value = s.valeur;
+    fermerSuggestions(champ);
+    if (champ === 't-arrivee') {
+      var l = lieu(s.valeur);
+      if (l && l.categorie && !etat.categorie) { etat.categorie = l.categorie; dessinerCategories(); }
+    }
     majMemoriser();
     calculerDistance();
     sauverBrouillon();
   }
-  function surligner(i) {
-    var boutons = $('t-suggestions').querySelectorAll('[data-sugg]');
+  function surligner(champ, i) {
+    var a = auto[champ], boutons = $(BOITES[champ]).querySelectorAll('[data-sugg]');
     if (!boutons.length) return;
-    auto.index = (i + boutons.length) % boutons.length;
-    Array.prototype.forEach.call(boutons, function (b, k) { b.classList.toggle('choisi', k === auto.index); });
-    boutons[auto.index].scrollIntoView({ block: 'nearest' });
+    a.index = (i + boutons.length) % boutons.length;
+    Array.prototype.forEach.call(boutons, function (b, k) { b.classList.toggle('choisi', k === a.index); });
+    boutons[a.index].scrollIntoView({ block: 'nearest' });
   }
 
-  $('t-arrivee').addEventListener('input', proposer);
-  $('t-arrivee').addEventListener('focus', proposer);
-  $('t-arrivee').addEventListener('keydown', function (e) {
-    if ($('t-suggestions').hidden) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); surligner(auto.index + 1); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); surligner(auto.index - 1); }
-    else if (e.key === 'Enter' && auto.index >= 0) { e.preventDefault(); choisirSuggestion(auto.index); }
-    else if (e.key === 'Escape') fermerSuggestions();
+  Object.keys(BOITES).forEach(function (champ) {
+    var boite = $(BOITES[champ]);
+    $(champ).addEventListener('input', function () { proposer(champ); });
+    // Au focus : texte sélectionné (la frappe remplace l'atelier pré-rempli) et liste complète.
+    $(champ).addEventListener('focus', function () {
+      var c = $(champ);
+      setTimeout(function () { if (document.activeElement === c) c.select(); }, 0);
+      proposer(champ, true);
+    });
+    $(champ).addEventListener('keydown', function (e) {
+      if (boite.hidden) return;
+      var a = auto[champ];
+      if (e.key === 'ArrowDown') { e.preventDefault(); surligner(champ, a.index + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); surligner(champ, a.index - 1); }
+      else if (e.key === 'Enter' && a.index >= 0) { e.preventDefault(); choisirSuggestion(champ, a.index); }
+      else if (e.key === 'Escape') fermerSuggestions(champ);
+    });
+    // pointerdown + preventDefault : le champ garde le focus, le choix passe avant le blur
+    boite.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    boite.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sugg]');
+      if (b) choisirSuggestion(champ, Number(b.getAttribute('data-sugg')));
+    });
+    $(champ).addEventListener('blur', function () { setTimeout(function () { fermerSuggestions(champ); }, 150); });
   });
-  // pointerdown + preventDefault : le champ garde le focus, le choix passe avant le blur
-  $('t-suggestions').addEventListener('pointerdown', function (e) { e.preventDefault(); });
-  $('t-suggestions').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-sugg]');
-    if (b) choisirSuggestion(Number(b.getAttribute('data-sugg')));
-  });
-  $('t-arrivee').addEventListener('blur', function () { setTimeout(fermerSuggestions, 150); });
 
   function dessinerAR() {
     Array.prototype.forEach.call(document.querySelectorAll('#t-ar button'), function (b) {
