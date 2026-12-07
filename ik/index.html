@@ -194,7 +194,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v13</span><span class="date-version"> · 07/12/2026 16:56</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v14</span><span class="date-version"> · 07/12/2026 17:24</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -297,6 +297,7 @@
     <div class="carte">
       <div class="chiffres" id="b-chiffres"></div>
       <p class="info-bareme" id="b-bareme"></p>
+      <button type="button" class="btn" id="b-export">Exporter le relevé en PDF</button>
     </div>
     <div class="carte">
       <h2>Km par mois</h2>
@@ -1378,6 +1379,8 @@ var SaisieAssistee = (function () {
         ' · ' + details.join(' · ') + '. Il couvre carburant, entretien, assurance et usure : ne pas les déduire en plus.'
       : '';
 
+    $('b-export').textContent = 'Exporter le relevé ' + an + ' en PDF';
+
     // Par mois
     var mois = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     liste.forEach(function (t) { mois[Number(t.date.slice(5, 7)) - 1] += t.km; });
@@ -1397,6 +1400,62 @@ var SaisieAssistee = (function () {
         (100 * cats[c] / maxc) + '%"></span></span><span class="v">' + nombre(cats[c], 0) + ' km</span></div>';
     }).join('') : '<div class="vide">Aucun trajet en ' + an + '.</div>';
   }
+  /* ── Relevé annuel à joindre à la liasse (B3, 07/12) ─────────────────────
+     Une page imprimable s'ouvre : « Enregistrer au format PDF » dans la fenêtre d'impression
+     (ordinateur et téléphone). Tout est calculé ici, sur les trajets déjà chargés. */
+  function dateFr(d) { return d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4); }
+  function exporterReleve() {
+    var an = etat.anneeBilan || new Date().getFullYear();
+    var liste = etat.trajets.filter(function (t) { return anneeDe(t) === an; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    if (!liste.length) { message('Aucun trajet en ' + an + ' : rien à exporter.', 'erreur'); return; }
+    var fen = window.open('', '_blank');
+    if (!fen) { message('La fenêtre du relevé a été bloquée : autorise les fenêtres pour cette page.', 'erreur'); return; }
+    var km = 0, peages = 0, parVeh = {};
+    liste.forEach(function (t) {
+      km += t.km; peages += t.peage || 0;
+      var k = t.vehicule || (etat.vehicules[0] && etat.vehicules[0].immat) || '';
+      parVeh[k] = (parVeh[k] || 0) + t.km;
+    });
+    var total = 0, lignesVeh = [], anneeBareme = null;
+    Object.keys(parVeh).forEach(function (immat) {
+      var v = etat.vehicules.filter(function (x) { return x.immat === immat; })[0];
+      var res = ik(parVeh[immat], v, an);
+      if (res) { total += res.montant; anneeBareme = res.annee; }
+      lignesVeh.push('<tr><td>' + echapper(v ? (v.libelle || immat) : immat) + (immat ? ' (' + echapper(immat) + ')' : '') + '</td><td>' +
+        (v && v.cv ? v.cv + ' CV' + (v.electrique ? ' électrique' : '') : '—') + '</td><td class="n">' + nombre(parVeh[immat], 1) +
+        ' km</td><td class="n">' + (res ? euros(res.montant) : '—') + '</td></tr>');
+    });
+    var corps = liste.map(function (t) {
+      return '<tr><td>' + dateFr(t.date) + '</td><td>' + echapper(t.depart) + ' → ' + echapper(t.arrivee) + (t.ar ? ' <b>A/R</b>' : '') +
+        '</td><td>' + echapper(t.motif) + (t.note ? '<br><small>' + echapper(t.note) + '</small>' : '') + '</td><td>' + echapper(t.categorie || '') +
+        '</td><td class="n">' + nombre(t.km, 1) + '</td><td class="n">' + (t.peage ? euros(t.peage) : '') + '</td></tr>';
+    }).join('');
+    var maintenant = new Date();
+    var html = '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<title>EKAYE_Releve-IK-' + an + '</title><style>' +
+      'body{font:11px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif;color:#111;margin:18px}h1{font-size:17px;margin:0 0 2px}' +
+      '.sous{color:#555;margin:0 0 14px}table{width:100%;border-collapse:collapse;margin:8px 0 14px}' +
+      'th,td{border-bottom:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top}th{background:#f1ece4;font-size:10px;text-transform:uppercase}' +
+      'td.n,th.n{text-align:right;white-space:nowrap}tfoot td{font-weight:700;border-top:2px solid #111}small{color:#555}' +
+      '.total{font-size:14px;margin:6px 0}.note{color:#555;font-size:10px}.imprimer{margin:0 0 12px}' +
+      '@media print{.imprimer{display:none}body{margin:0}@page{margin:12mm}thead{display:table-header-group}tr{break-inside:avoid}}' +
+      '</style></head><body>' +
+      '<p class="imprimer"><button onclick="print()">Enregistrer en PDF / imprimer</button></p>' +
+      '<h1>EKAYE — Relevé des indemnités kilométriques ' + an + '</h1>' +
+      '<p class="sous">Frédéric Aranaz · établi le ' + dateFr(aujourdhui()) + ' à ' + ('0' + maintenant.getHours()).slice(-2) + 'h' + ('0' + maintenant.getMinutes()).slice(-2) +
+      ' · ' + liste.length + ' trajets</p>' +
+      '<table><thead><tr><th>Véhicule</th><th>Puissance</th><th class="n">Km</th><th class="n">IK</th></tr></thead><tbody>' + lignesVeh.join('') + '</tbody></table>' +
+      '<p class="total">Total : <b>' + nombre(km, 1) + ' km</b> · IK <b>' + euros(total) + '</b>' + (peages ? ' · péages et parkings ' + euros(peages) : '') + '</p>' +
+      '<p class="note">' + (anneeBareme ? 'Barème fiscal ' + anneeBareme + (anneeBareme !== an ? ' (provisoire : celui de ' + an + ' n\'est pas encore publié)' : '') + ', appliqué au total annuel de chaque véhicule. ' : '') +
+      'Il couvre carburant, entretien, assurance et usure. Les péages et parkings s\'ajoutent sur justificatifs.</p>' +
+      '<table><thead><tr><th>Date</th><th>Trajet</th><th>Motif</th><th>Catégorie</th><th class="n">Km</th><th class="n">Péage</th></tr></thead><tbody>' + corps +
+      '</tbody><tfoot><tr><td colspan="4">Total ' + an + '</td><td class="n">' + nombre(km, 1) + '</td><td class="n">' + (peages ? euros(peages) : '') + '</td></tr></tfoot></table>' +
+      '<script>setTimeout(function(){print()},400)<\/script></body></html>';
+    fen.document.open(); fen.document.write(html); fen.document.close();
+  }
+  $('b-export').addEventListener('click', exporterReleve);
+
   $('b-annees').addEventListener('click', function (e) {
     var b = e.target.closest('[data-annee]');
     if (b) { etat.anneeBilan = Number(b.getAttribute('data-annee')); dessinerBilan(); }
