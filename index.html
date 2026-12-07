@@ -76,7 +76,9 @@
       font-size: 15px; font-weight: 600; color: #e8d8b0;
       letter-spacing: 0.14em;
     }
-    .titre h1 .version { font-size: 10px; font-weight: 400; letter-spacing: 0.04em; color: var(--text-3); margin-left: 4px; }
+    /* Bannière EKAYE en tête, comme le registre de vente et la fiche d'intervention */
+    .banniere { width: 100%; display: block; max-height: 180px; object-fit: cover; }
+    .titre h1 .version, .titre h1 .date-version { font-size: 10px; font-weight: 400; letter-spacing: 0.04em; color: var(--text-3); margin-left: 4px; }
     .titre p { font-size: 11px; color: var(--text-3); margin-top: 2px; }
     .etat-reseau {
       margin-left: auto; font-size: 10px; font-weight: 700;
@@ -212,6 +214,8 @@
 <body>
   <div class="wrap">
 
+    <img class="banniere" src="banniere.jpg" alt="EKAYE — Luminaire en vitrail sur mesure à Libourne">
+
     <header class="topbar">
       <span class="marque" aria-hidden="true">
         <!-- L'emblème EKAYE entier, comme l'icône — même tracé, même origine
@@ -226,7 +230,7 @@
       <div class="titre">
         <!-- Version affichée = VERSION de sw.js : changer les deux ensemble à chaque publication.
              Elle dit sur le téléphone si c'est bien la dernière page qui est chargée. -->
-        <h1>EKAYE <span class="version">v23</span></h1>
+        <h1>EKAYE <span class="version">v24</span><span class="date-version"> · 07/12/2026 13:23</span></h1>
         <p>Tous les outils, une seule icône</p>
       </div>
       <span class="etat-reseau" id="etatReseau">En ligne</span>
