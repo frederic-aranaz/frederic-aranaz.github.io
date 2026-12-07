@@ -107,6 +107,19 @@
       letter-spacing: .4px; margin-left: 8px; }
     .suggestions .s-info { padding: 8px 12px; font-size: 12px; color: var(--text-3); }
 
+    /* Étapes d'un circuit (07/12) : un lieu et son motif par arrêt, entre départ et arrivée */
+    .etape { border-left: 2px solid var(--ambre); padding: 2px 0 6px 10px; margin-top: 10px; }
+    .etape .entete { display: flex; justify-content: space-between; align-items: center; }
+    .etape .entete label { margin: 0; }
+    .etape .retirer { background: none; border: none; color: var(--text-3); font-size: 16px; cursor: pointer;
+      min-width: 34px; min-height: 30px; border-radius: 8px; }
+    .etape .retirer:hover { color: var(--rouge); }
+    .etape input + input, .etape select { margin-top: 6px; }
+    .troncons { display: grid; gap: 4px; margin-top: 6px; }
+    .troncon { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-2); }
+    .troncon span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .troncon input { width: 78px; min-height: 34px; padding: 4px 8px; font-size: 14px; text-align: right; }
+
     .distance { margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(201,136,42,0.1);
       border: 0.5px solid rgba(201,136,42,0.45); display: flex; align-items: center; gap: 12px; }
     .distance .km { font-size: 26px; font-weight: 700; color: #f0d9a8; white-space: nowrap; }
@@ -180,7 +193,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v9</span><span class="date-version"> · 07/12/2026 14:19</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v10</span><span class="date-version"> · 07/12/2026 14:24</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -211,6 +224,7 @@
                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="t-sugg-depart">
             <div class="suggestions" id="t-sugg-depart" role="listbox" hidden></div>
           </div>
+          <div id="t-etapes"></div>
           <label for="t-arrivee">Arrivée</label>
           <div class="auto">
             <input id="t-arrivee" autocomplete="off" placeholder="Lieu ou adresse — tape pour chercher"
@@ -220,7 +234,8 @@
         </div>
         <button type="button" class="inverser" id="t-inverser" title="Inverser départ et arrivée">⇅</button>
       </div>
-      <div class="pastilles petites" id="t-frequents" style="margin-top:8px"></div>
+      <button type="button" class="lien-btn" id="t-ajouter-etape">+ Ajouter une étape</button>
+      <div class="pastilles petites" id="t-frequents" style="margin-top:2px"></div>
       <div id="t-memoriser" hidden>
         <label for="t-nom-lieu">Mémoriser ce lieu sous le nom (facultatif)</label>
         <input id="t-nom-lieu" autocomplete="off" placeholder="ex. Fournisseur verre Bordeaux">
@@ -288,6 +303,234 @@
   <datalist id="liste-lieux"></datalist>
   <div id="message" role="status" aria-live="polite"></div>
 
+<script>
+/* SAISIE-ASSISTEE:DEBUT — module commun EKAYE v1 (07/12/2026). Ne pas modifier dans une page :
+   source unique outils/saisie-assistee.js, recopié par « node outils/injecter-saisie-assistee.js <page> ».
+   Règle permanente (skill champs-adresse-et-date) :
+   - tout champ date ouvre le calendrier d'un appui n'importe où dans le champ (automatique) ;
+   - SaisieAssistee.adresse(champ, options) : suggestions en tapant — lieux connus de l'appli,
+     puis adresses de la Base Adresse Nationale (data.geopf.fr, sans clé), autour de Libourne.
+   options : locales(saisie) → [{ valeur, sous, type, remplir? }] · rue / ville / cp : champs (ou id) à
+   remplir depuis une adresse BAN (le champ principal reçoit alors « n° rue ») · villeAvecCp : la ville
+   reçoit « 33500 Libourne » · communes : chercher des communes (champ ville seul) · choisi(s) : rappel. */
+var SaisieAssistee = (function () {
+  'use strict';
+  var URL_BAN = 'https://data.geopf.fr/geocodage/search';
+  var AUTOUR = '&lat=44.915&lon=-0.243';   // Libourne : les adresses proches d'abord
+  var cache = {};
+
+  function el(x) { return typeof x === 'string' ? document.getElementById(x) : x; }
+  function echapper(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function simple(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+  /* ── Champs date : un appui n'importe où ouvre le calendrier (sinon seule l'icône le fait).
+     Délégué au document : vaut aussi pour les champs ajoutés plus tard. showPicker absent → saisie libre. */
+  var TYPES_DATE = { date: 1, 'datetime-local': 1, month: 1, week: 1, time: 1 };
+  document.addEventListener('click', function (e) {
+    var c = e.target;
+    if (!c || c.tagName !== 'INPUT' || !TYPES_DATE[c.type] || c.disabled || c.readOnly) return;
+    try { if (c.showPicker) c.showPicker(); } catch (err) {}
+  });
+  (function () {
+    var st = document.createElement('style');
+    st.textContent =
+      'input[type=date],input[type=datetime-local],input[type=month],input[type=week],input[type=time]{cursor:pointer}' +
+      '.sa-liste{position:absolute;z-index:9999;max-height:300px;overflow-y:auto;border-radius:10px;' +
+      'box-shadow:0 8px 24px rgba(0,0,0,.35);border:1px solid rgba(201,136,42,.7);text-align:left;box-sizing:border-box}' +
+      '.sa-liste button{display:block;width:100%;text-align:left;padding:9px 12px;min-height:44px;background:none;border:0;' +
+      'border-bottom:1px solid rgba(128,128,128,.25);color:inherit;font:inherit;font-size:14px;cursor:pointer;box-sizing:border-box}' +
+      '.sa-liste button:last-child{border-bottom:0}' +
+      '.sa-liste button.sa-choisi,.sa-liste button:hover{background:rgba(201,136,42,.2)}' +
+      '.sa-sous{display:block;font-size:11px;opacity:.65;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.sa-type{float:right;font-size:10px;color:#c9882a;text-transform:uppercase;letter-spacing:.4px;margin-left:8px}' +
+      '.sa-info{padding:8px 12px;font-size:12px;opacity:.7}';
+    (document.head || document.documentElement).appendChild(st);
+  })();
+
+  function chercherBan(q, communes) {
+    q = q.trim();
+    var cle = (communes ? 'c:' : 'a:') + q;
+    if (q.length < 3) return Promise.resolve([]);
+    if (cache[cle]) return Promise.resolve(cache[cle]);
+    var url = URL_BAN + '?index=address&autocomplete=1&limit=' + (communes ? 6 : 5) + AUTOUR +
+      (communes ? '&type=municipality' : '') + '&q=' + encodeURIComponent(q);
+    return fetch(url).then(function (r) { return r.ok ? r.json() : { features: [] }; }).then(function (j) {
+      var res = (j.features || []).map(function (f) {
+        var p = f.properties || {};
+        return { valeur: communes ? p.city || p.name : p.label, sous: communes ? p.postcode + ' · ' + (p.context || '') : p.context || '',
+                 type: communes ? 'Commune' : 'Adresse', ban: p };
+      }).filter(function (s) { return s.valeur; });
+      cache[cle] = res;
+      return res;
+    }).catch(function () { return null; });
+  }
+
+  /* ── Champ adresse : liste maison sous le champ (le <datalist> est capricieux sur téléphone) ── */
+  function adresse(champ, opt) {
+    champ = el(champ);
+    if (!champ || champ.dataset.saisieAssistee) return;
+    champ.dataset.saisieAssistee = '1';
+    opt = opt || {};
+    champ.removeAttribute('list');
+    champ.setAttribute('autocomplete', 'off');
+    champ.setAttribute('role', 'combobox');
+    champ.setAttribute('aria-autocomplete', 'list');
+    champ.setAttribute('aria-expanded', 'false');
+    var liste = document.createElement('div');
+    liste.className = 'sa-liste';
+    liste.setAttribute('role', 'listbox');
+    liste.hidden = true;
+    champ.parentNode.insertBefore(liste, champ.nextSibling);
+    var etat = { items: [], index: -1, n: 0, minuterie: null };
+
+    function placer() {
+      // Même parent que le champ : ses offsetTop/Left sont dans le même repère que la liste.
+      // Fond : celui du champ, sinon (champ transparent ou voilé) le premier fond opaque des
+      // parents, puis celui de la page ; jamais un blanc par défaut sous un texte clair.
+      var cs = getComputedStyle(champ), fond = '', x = champ;
+      while (x && x.nodeType === 1 && !fond) {
+        var m = getComputedStyle(x).backgroundColor.match(/rgba?\(([^)]+)\)/);
+        if (m) {
+          var v = m[1].split(',').map(Number);
+          if (v.length < 4 || v[3] >= 0.85) fond = 'rgb(' + v[0] + ',' + v[1] + ',' + v[2] + ')';
+        }
+        x = x.parentElement;
+      }
+      if (!fond) {
+        // Aucun fond posé : déduire du texte (texte clair → page sombre)
+        var t = (cs.color.match(/\d+/g) || [0, 0, 0]).map(Number);
+        fond = (t[0] + t[1] + t[2]) / 3 > 140 ? '#1e1b17' : '#fff';
+      }
+      liste.style.background = fond;
+      liste.style.color = cs.color;
+      liste.style.fontFamily = cs.fontFamily;
+      liste.style.left = champ.offsetLeft + 'px';
+      liste.style.top = (champ.offsetTop + champ.offsetHeight + 4) + 'px';
+      liste.style.width = Math.max(champ.offsetWidth, 240) + 'px';
+    }
+    function dessiner(items, info) {
+      etat.items = items; etat.index = -1;
+      if (!items.length && !info) { fermer(); return; }
+      liste.innerHTML = items.map(function (s, i) {
+        return '<button type="button" role="option" data-i="' + i + '"><span class="sa-type">' + echapper(s.type || '') + '</span>' +
+          echapper(s.valeur) + (s.sous ? '<span class="sa-sous">' + echapper(s.sous) + '</span>' : '') + '</button>';
+      }).join('') + (info ? '<div class="sa-info">' + echapper(info) + '</div>' : '');
+      placer();
+      liste.hidden = false;
+      champ.setAttribute('aria-expanded', 'true');
+    }
+    function fermer() {
+      clearTimeout(etat.minuterie); etat.n++;
+      liste.hidden = true;
+      champ.setAttribute('aria-expanded', 'false');
+      etat.items = []; etat.index = -1;
+    }
+    function locales(saisie) {
+      if (!opt.locales) return [];
+      var mots = simple(saisie).split(/\s+/).filter(Boolean);
+      var res = [];
+      try { res = opt.locales(saisie) || []; } catch (e) { res = []; }
+      return res.filter(function (s) {
+        var t = simple(s.valeur + ' ' + (s.sous || ''));
+        return mots.every(function (m) { return t.indexOf(m) >= 0; });
+      }).slice(0, mots.length ? 6 : 8);
+    }
+    function proposer(tout) {
+      var saisie = tout ? '' : champ.value;
+      var loc = locales(saisie);
+      var n = ++etat.n;
+      clearTimeout(etat.minuterie);
+      if (saisie.trim().length < 3) { dessiner(loc); return; }
+      dessiner(loc, opt.communes ? 'Recherche de communes…' : 'Recherche d\'adresses…');
+      etat.minuterie = setTimeout(function () {
+        chercherBan(saisie, opt.communes).then(function (ban) {
+          if (n !== etat.n) return;
+          var deja = {};
+          loc.forEach(function (s) { deja[simple(s.valeur)] = true; });
+          var items = loc.concat((ban || []).filter(function (s) { return !deja[simple(s.valeur)]; }));
+          dessiner(items, ban === null ? 'Adresses indisponibles (réseau) : la saisie libre reste possible.' : (items.length ? '' : 'Aucune suggestion : garde ta saisie.'));
+        });
+      }, 250);
+    }
+    function declencher(c) {
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function choisir(i) {
+      var s = etat.items[i];
+      if (!s) return;
+      var p = s.ban, rue = el(opt.rue), ville = el(opt.ville), cp = el(opt.cp);
+      fermer();
+      if (p && !opt.communes && (ville || cp || rue)) {
+        // Adresse découpée : n° + rue dans le champ rue (ou le champ lui-même), la commune à part
+        var ligne = p.type === 'municipality' ? '' : (p.name || '');
+        (rue || champ).value = ligne;
+        if (rue && rue !== champ) champ.value = s.valeur;
+        if (ville) ville.value = opt.villeAvecCp ? p.postcode + ' ' + p.city : p.city;
+        if (cp) cp.value = p.postcode || '';
+        // « change » seulement : un « input » ouvrirait les propres suggestions de la page sur ces champs
+        [rue, ville, cp].forEach(function (c) { if (c && c !== champ) c.dispatchEvent(new Event('change', { bubbles: true })); });
+      } else if (p && opt.communes && opt.villeAvecCp) {
+        champ.value = p.postcode + ' ' + p.city;
+      } else {
+        champ.value = s.remplir || s.valeur;   // remplir : ce qui va dans le champ si ≠ libellé (client → adresse)
+      }
+      declencher(champ);
+      if (opt.choisi) { try { opt.choisi(s); } catch (e) {} }
+    }
+    function surligner(i) {
+      var b = liste.querySelectorAll('[data-i]');
+      if (!b.length) return;
+      etat.index = (i + b.length) % b.length;
+      Array.prototype.forEach.call(b, function (x, k) { x.classList.toggle('sa-choisi', k === etat.index); });
+      b[etat.index].scrollIntoView({ block: 'nearest' });
+    }
+
+    champ.addEventListener('input', function (e) { if (e.isTrusted !== false) proposer(false); });
+    champ.addEventListener('focus', function () {
+      // Texte sélectionné (la frappe remplace la valeur pré-remplie) et liste des lieux connus
+      setTimeout(function () { if (document.activeElement === champ) champ.select(); }, 0);
+      if (opt.locales) proposer(true);
+    });
+    champ.addEventListener('keydown', function (e) {
+      if (liste.hidden) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); surligner(etat.index + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); surligner(etat.index - 1); }
+      else if (e.key === 'Enter' && etat.index >= 0) { e.preventDefault(); choisir(etat.index); }
+      else if (e.key === 'Escape') fermer();
+    });
+    // pointerdown + preventDefault : le champ garde le focus, le choix passe avant le blur
+    liste.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    liste.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-i]');
+      if (b) choisir(Number(b.getAttribute('data-i')));
+    });
+    champ.addEventListener('blur', function () { setTimeout(fermer, 150); });
+    window.addEventListener('resize', function () { if (!liste.hidden) placer(); });
+  }
+
+  /* Sans JS dans la page : <input data-adresse> (adresse complète), data-adresse="commune",
+     data-adresse-ville="id", data-adresse-cp="id", data-adresse-ville-cp (ville = « CP Ville »).
+     Branché au premier toucher : vaut aussi pour les champs créés plus tard (listes, fiches…). */
+  document.addEventListener('focusin', function (e) {
+    var c = e.target;
+    if (!c || c.tagName !== 'INPUT' || !c.hasAttribute('data-adresse') || c.dataset.saisieAssistee) return;
+    adresse(c, {
+      communes: c.getAttribute('data-adresse') === 'commune',
+      ville: c.getAttribute('data-adresse-ville') || null,
+      cp: c.getAttribute('data-adresse-cp') || null,
+      villeAvecCp: c.hasAttribute('data-adresse-ville-cp')
+    });
+  });
+
+  return { adresse: adresse, chercherBan: chercherBan };
+})();
+/* SAISIE-ASSISTEE:FIN */
+</script>
 <script>
 (function () {
   'use strict';
@@ -359,7 +602,8 @@
 
   /* ── État et outils ────────────────────────────────────────────────────── */
   var etat = { trajets: [], vehicules: [], lieux: [], categories: [], bareme: [], charge: false,
-               ar: true, categorie: '', vehicule: '', anneeListe: null, anneeBilan: null, calcul: null };
+               ar: true, categorie: '', vehicule: '', anneeListe: null, anneeBilan: null, calcul: null,
+               etapes: [], kmTroncons: {}, kmMain: {} };
   var $ = function (id) { return document.getElementById(id); };
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   var MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -557,6 +801,7 @@
     var d = $('t-depart').value;
     $('t-depart').value = $('t-arrivee').value;
     $('t-arrivee').value = d;
+    etat.etapes.reverse(); dessinerEtapes();
     majMemoriser();
     calculerDistance();
   });
@@ -732,6 +977,7 @@
     var avant = etat.ar;
     etat.ar = b.getAttribute('data-ar') === '1';
     dessinerAR();
+    if (etat.etapes.length) { calculerCircuit(); sauverBrouillon(); return; }
     // La distance suit le choix : on double ou on divise ce qui est affiché
     var km = Number($('t-km').value);
     if (km > 0 && avant !== etat.ar) $('t-km').value = Math.round((etat.ar ? km * 2 : km / 2) * 10) / 10;
@@ -774,6 +1020,7 @@
   function cleItineraire() { return ($('t-depart').value.trim() + '→' + $('t-arrivee').value.trim()).toLowerCase(); }
   var calculEnCours = 0;
   function calculerDistance() {
+    if (etat.etapes.length) { calculerCircuit(); return; }
     var dep = $('t-depart').value.trim(), arr = $('t-arrivee').value.trim();
     if (!dep || !arr) return;
     var cle = cleItineraire();
@@ -793,6 +1040,7 @@
     });
   }
   function afficherDetailDistance() {
+    if (etat.etapes.length) return;
     var c = etat.calcul;
     if (!c || c.source === 'recent') return;
     $('t-detail').innerHTML = '<strong>' + nombre(c.aller) + ' km</strong> par la route' + (c.duree ? ' (' + echapper(c.duree) + ')' : '') +
@@ -803,15 +1051,129 @@
     $(id).addEventListener('input', function () { majMemoriser(); });
   });
   $('t-km').addEventListener('input', function () {
+    if (etat.etapes.length) return;
     if (etat.calcul) $('t-detail').textContent = 'Distance modifiée à la main.';
     etat.calcul = etat.calcul ? { cle: etat.calcul.cle, aller: null, source: 'main' } : null;
+    sauverBrouillon();
+  });
+
+  /* ── Étapes : un circuit avec un motif par arrêt (07/12) ───────────────────
+     Départ → étape 1 → … → arrivée (→ départ si aller-retour). Chaque tronçon devient une
+     ligne du journal Trajets, avec son motif et ses km : le total annuel ne change pas de
+     nature, et chaque kilomètre reste justifié. Le motif principal (Pourquoi) est celui de
+     l'arrivée ; le retour reprend « Retour — motif principal ». */
+  function dessinerEtapes() {
+    $('t-etapes').innerHTML = etat.etapes.map(function (e, i) {
+      return '<div class="etape" data-etape="' + i + '"><div class="entete"><label>Étape ' + (i + 1) + '</label>' +
+        '<button type="button" class="retirer" data-retirer="' + i + '" title="Retirer cette étape">✕</button></div>' +
+        '<input class="etape-lieu" data-i="' + i + '" placeholder="Lieu, client ou adresse — tape pour chercher" value="' + echapper(e.lieu) + '">' +
+        '<input class="etape-motif" data-i="' + i + '" placeholder="Motif de cette étape (obligatoire)" value="' + echapper(e.motif) + '">' +
+        '<select class="etape-cat" data-i="' + i + '"><option value="">Catégorie : la même que l\'arrivée</option>' +
+        etat.categories.map(function (c) {
+          return '<option' + (e.categorie === c ? ' selected' : '') + '>' + echapper(c) + '</option>';
+        }).join('') + '</select>' +
+        '</div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('.etape-lieu'), function (c) {
+      SaisieAssistee.adresse(c, {
+        locales: function (saisie) { return suggestionsLocales('t-depart', saisie); },
+        choisi: function () { calculerDistance(); }
+      });
+    });
+    $('t-ajouter-etape').textContent = etat.etapes.length ? '+ Ajouter une autre étape' : '+ Ajouter une étape';
+    $('t-km').readOnly = etat.etapes.length > 0;
+  }
+  $('t-ajouter-etape').addEventListener('click', function () {
+    etat.etapes.push({ lieu: '', motif: '' });
+    dessinerEtapes();
+    var champs = document.querySelectorAll('.etape-lieu');
+    champs[champs.length - 1].focus();
+    sauverBrouillon();
+  });
+  $('t-etapes').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-retirer]');
+    if (!b) return;
+    etat.etapes.splice(Number(b.getAttribute('data-retirer')), 1);
+    dessinerEtapes();
+    etat.calcul = null;
+    if (!etat.etapes.length) { $('t-km').value = ''; }
+    calculerDistance();
+    sauverBrouillon();
+  });
+  $('t-etapes').addEventListener('input', function (e) {
+    var c = e.target, i = Number(c.getAttribute('data-i'));
+    if (!etat.etapes[i]) return;
+    if (c.classList.contains('etape-lieu')) etat.etapes[i].lieu = c.value;
+    if (c.classList.contains('etape-motif')) etat.etapes[i].motif = c.value;
+    sauverBrouillon();
+  });
+  $('t-etapes').addEventListener('change', function (e) {
+    var c = e.target, i = Number(c.getAttribute('data-i'));
+    if (c.classList.contains('etape-cat') && etat.etapes[i]) { etat.etapes[i].categorie = c.value; sauverBrouillon(); }
+  });
+  $('t-etapes').addEventListener('change', function (e) {
+    if (e.target.classList.contains('etape-lieu')) calculerDistance();
+  });
+
+  /* Les tronçons du circuit, chacun avec son motif */
+  function troncons() {
+    var motif = $('t-motif').value.trim();
+    var pts = [{ lieu: $('t-depart').value.trim() }].concat(etat.etapes.map(function (e) { return { lieu: e.lieu.trim(), motif: e.motif.trim(), categorie: e.categorie || '' }; }))
+      .concat([{ lieu: $('t-arrivee').value.trim(), motif: motif }]);
+    if (etat.ar) pts.push({ lieu: pts[0].lieu, motif: motif ? 'Retour — ' + motif : 'Retour' });
+    var t = [];
+    for (var i = 1; i < pts.length; i++) {
+      var cle = (pts[i - 1].lieu + '→' + pts[i].lieu).toLowerCase();
+      t.push({ depart: pts[i - 1].lieu, arrivee: pts[i].lieu, motif: pts[i].motif || '', categorie: pts[i].categorie || '', cle: cle,
+               km: etat.kmMain[cle] != null ? etat.kmMain[cle] : etat.kmTroncons[cle] });
+    }
+    return t;
+  }
+  var circuitEnCours = 0;
+  function calculerCircuit() {
+    var t = troncons();
+    if (t.some(function (x) { return !x.depart || !x.arrivee; })) { afficherCircuit(); return; }
+    var n = ++circuitEnCours;
+    var manquants = t.filter(function (x) { return x.km == null; });
+    afficherCircuit(manquants.length ? 'Calcul des distances…' : '');
+    Promise.all(manquants.map(function (x) {
+      return appel('distance', { depart: x.depart, arrivee: x.arrivee })
+        .then(function (rep) { etat.kmTroncons[x.cle] = rep.km; }, function () {});
+    })).then(function () {
+      if (n !== circuitEnCours) return;
+      afficherCircuit();
+      sauverBrouillon();
+    });
+  }
+  function afficherCircuit(info) {
+    var t = troncons();
+    var total = 0, incomplet = false;
+    t.forEach(function (x) { if (x.km > 0) total += x.km; else incomplet = true; });
+    $('t-km').value = total > 0 ? Math.round(total * 10) / 10 : '';
+    $('t-detail').innerHTML = '<strong>Circuit en ' + t.length + ' tronçons</strong>' +
+      (info ? ' — ' + echapper(info) : incomplet ? ' — complète les km manquants' : '') +
+      '<div class="troncons">' + t.map(function (x, i) {
+        return '<div class="troncon"><span>' + echapper((x.depart || '?') + ' → ' + (x.arrivee || '?')) + '</span>' +
+          '<input type="number" min="0" step="0.1" inputmode="decimal" data-troncon="' + echapper(x.cle) + '" value="' +
+          (x.km > 0 ? x.km : '') + '" placeholder="km"></div>';
+      }).join('') + '</div>';
+  }
+  $('t-detail').addEventListener('input', function (e) {
+    var c = e.target.closest('[data-troncon]');
+    if (!c) return;
+    var cle = c.getAttribute('data-troncon');
+    etat.kmMain[cle] = c.value === '' ? null : Number(c.value);
+    if (etat.kmMain[cle] == null) delete etat.kmMain[cle];
+    var total = 0;
+    troncons().forEach(function (x) { if (x.km > 0) total += x.km; });
+    $('t-km').value = total > 0 ? Math.round(total * 10) / 10 : '';
     sauverBrouillon();
   });
 
   /* ── Brouillon : un trajet commencé survit à un rechargement ──────────── */
   var CHAMPS = ['t-depart', 't-arrivee', 't-km', 't-motif', 't-peage', 't-note', 't-date', 't-nom-lieu'];
   function sauverBrouillon() {
-    var b = { ar: etat.ar, categorie: etat.categorie };
+    var b = { ar: etat.ar, categorie: etat.categorie, etapes: etat.etapes, kmMain: etat.kmMain };
     CHAMPS.forEach(function (id) { b[id] = $(id).value; });
     ecrire(BROUILLON, JSON.stringify(b));
   }
@@ -820,6 +1182,8 @@
     if (!b || !(b['t-arrivee'] || b['t-motif'])) return;
     CHAMPS.forEach(function (id) { if (b[id]) $(id).value = b[id]; });
     etat.ar = b.ar !== false; etat.categorie = b.categorie || '';
+    etat.etapes = b.etapes || []; etat.kmMain = b.kmMain || {};
+    if (etat.etapes.length) { dessinerEtapes(); setTimeout(calculerCircuit, 0); }
     if (b['t-km']) $('t-detail').textContent = 'Trajet en cours de saisie, repris.';
     etat.calcul = b['t-km'] ? { cle: cleItineraire(), source: 'main' } : null;
   }
@@ -830,12 +1194,14 @@
     $('t-depart').value = etat.departHabituel;
     $('t-date').value = aujourdhui();
     etat.categorie = ''; etat.calcul = null;
+    etat.etapes = []; etat.kmMain = {}; dessinerEtapes();
     $('t-detail').textContent = 'Indique départ et arrivée : la distance se calcule par la route.';
     effacer(BROUILLON);
   }
 
   /* ── Enregistrement ────────────────────────────────────────────────────── */
   $('t-valider').addEventListener('click', function () {
+    if (etat.etapes.length) { enregistrerCircuit(this); return; }
     var depart = $('t-depart').value.trim(), arrivee = $('t-arrivee').value.trim();
     var km = Number($('t-km').value);
     if (!depart || !arrivee) { message('Indique le départ et l\'arrivée.', 'erreur'); return; }
@@ -856,6 +1222,29 @@
     }).catch(function (err) { message(err.message, 'erreur'); })
       .then(function () { occupe(bouton, false); });
   });
+
+  function enregistrerCircuit(bouton) {
+    var t = troncons();
+    if (!$('t-depart').value.trim() || !$('t-arrivee').value.trim()) { message('Indique le départ et l\'arrivée.', 'erreur'); return; }
+    for (var i = 0; i < etat.etapes.length; i++) {
+      var e = etat.etapes[i];
+      if (!e.lieu.trim()) { message('Indique le lieu de l\'étape ' + (i + 1) + ', ou retire-la.', 'erreur'); return; }
+      if (!e.motif.trim()) { message('Le motif de l\'étape ' + (i + 1) + ' est obligatoire.', 'erreur'); document.querySelectorAll('.etape-motif')[i].focus(); return; }
+    }
+    if (!$('t-motif').value.trim()) { message('Le motif de l\'arrivée est obligatoire (Pourquoi).', 'erreur'); $('t-motif').focus(); return; }
+    if (t.some(function (x) { return !(x.km > 0); })) { message('Il manque les km d\'un tronçon : complète-les sous la distance.', 'erreur'); return; }
+    if (!$('t-date').value) { message('Indique la date.', 'erreur'); return; }
+    var data = { date: $('t-date').value, categorie: etat.categorie, vehicule: etat.vehicule,
+      peage: $('t-peage').value === '' ? '' : Number($('t-peage').value), note: $('t-note').value.trim(),
+      troncons: t.map(function (x) { return { depart: x.depart, arrivee: x.arrivee, km: x.km, motif: x.motif, categorie: x.categorie }; }) };
+    occupe(bouton, true);
+    appel('circuit', data).then(function (rep) {
+      message('Circuit enregistré : ' + rep.n + ' tronçons, ' + nombre(rep.km) + ' km.', 'ok');
+      viderFormulaire();
+      return charger();
+    }).catch(function (err) { message(err.message, 'erreur'); })
+      .then(function () { occupe(bouton, false); });
+  }
 
   /* ── Liste des trajets d'une année, par mois ───────────────────────────── */
   function annees() {
