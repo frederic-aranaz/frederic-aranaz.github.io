@@ -194,7 +194,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v11</span><span class="date-version"> · 07/12/2026 14:44</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v12</span><span class="date-version"> · 07/12/2026 16:54</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -213,6 +213,27 @@
     <div class="carte" id="bloc-recents" hidden>
       <h2>Refaire un trajet récent</h2>
       <div class="recents" id="recents"></div>
+    </div>
+
+    <div class="carte">
+      <h2>Date et détails</h2>
+      <div id="t-bloc-motif">
+        <label for="t-motif" id="t-motif-label">Motif (obligatoire)</label>
+        <input id="t-motif" autocomplete="off" placeholder="ex. Achat verre chez …, livraison lampe à Mme …">
+        <label>Catégorie</label>
+        <div class="pastilles" id="t-categories"></div>
+      </div>
+      <p class="aide" id="t-motif-etapes" hidden></p>
+      <div class="ligne">
+        <div><label for="t-date">Date</label><input type="date" id="t-date"></div>
+        <div><label for="t-peage">Péage / parking (€)</label><input type="number" id="t-peage" min="0" step="0.01" inputmode="decimal" placeholder="facultatif"></div>
+      </div>
+      <div id="bloc-vehicules" hidden>
+        <label>Véhicule</label>
+        <div class="pastilles" id="t-vehicules"></div>
+      </div>
+      <label for="t-note">Note (facultatif)</label>
+      <input id="t-note" autocomplete="off">
     </div>
 
     <div class="carte">
@@ -256,29 +277,9 @@
         <div class="km"><input type="number" id="t-km" min="0" step="0.1" inputmode="decimal" placeholder="—"> km</div>
         <div class="detail" id="t-detail">Indique départ et arrivée : la distance se calcule par la route.</div>
       </div>
-    </div>
-
-    <div class="carte">
-      <h2>Pourquoi</h2>
-      <div id="t-bloc-motif">
-        <label for="t-motif" id="t-motif-label">Motif (obligatoire)</label>
-        <input id="t-motif" autocomplete="off" placeholder="ex. Achat verre chez …, livraison lampe à Mme …">
-        <label>Catégorie</label>
-        <div class="pastilles" id="t-categories"></div>
-      </div>
-      <p class="aide" id="t-motif-etapes" hidden></p>
-      <div class="ligne">
-        <div><label for="t-date">Date</label><input type="date" id="t-date"></div>
-        <div><label for="t-peage">Péage / parking (€)</label><input type="number" id="t-peage" min="0" step="0.01" inputmode="decimal" placeholder="facultatif"></div>
-      </div>
-      <div id="bloc-vehicules" hidden>
-        <label>Véhicule</label>
-        <div class="pastilles" id="t-vehicules"></div>
-      </div>
-      <label for="t-note">Note (facultatif)</label>
-      <input id="t-note" autocomplete="off">
       <button class="btn" id="t-valider">Enregistrer le trajet</button>
     </div>
+
   </section>
 
   <!-- ── Liste ─────────────────────────────────────────────────────────────── -->
@@ -1083,7 +1084,7 @@ var SaisieAssistee = (function () {
     $('t-motif-etapes').hidden = !etapes;
     $('t-motif-etapes').textContent = boucle
       ? 'Circuit avec étapes : catégorie et explication sont celles de chaque étape ; le retour devient « Retour — explication de la dernière étape ».'
-      : 'Circuit avec étapes : catégorie et explication sont celles de chaque étape et de l\'arrivée (sous l\'Itinéraire).';
+      : 'Circuit avec étapes : catégorie et explication sont celles de chaque étape et de l\'arrivée (plus bas, dans l\'Itinéraire).';
     $('t-arrivee-motif').hidden = !etapes || boucle;
   }
   function dessinerEtapes() {
