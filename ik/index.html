@@ -114,7 +114,8 @@
     .etape .retirer { background: none; border: none; color: var(--text-3); font-size: 16px; cursor: pointer;
       min-width: 34px; min-height: 30px; border-radius: 8px; }
     .etape .retirer:hover { color: var(--rouge); }
-    .etape input + input, .etape select { margin-top: 6px; }
+    .etape input + input, .etape select, .etape select + input { margin-top: 6px; }
+    #t-arrivee-motif select, #t-arrivee-motif input { margin-top: 6px; }
     .troncons { display: grid; gap: 4px; margin-top: 6px; }
     .troncon { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--text-2); }
     .troncon span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,7 +194,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v10</span><span class="date-version"> · 07/12/2026 14:24</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v11</span><span class="date-version"> · 07/12/2026 14:44</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -231,6 +232,10 @@
                    role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="t-suggestions">
             <div class="suggestions" id="t-suggestions" role="listbox" hidden></div>
           </div>
+          <div id="t-arrivee-motif" hidden>
+            <select id="t-arr-cat"></select>
+            <input id="t-arr-motif" autocomplete="off" placeholder="Explication à l'arrivée (obligatoire)">
+          </div>
         </div>
         <button type="button" class="inverser" id="t-inverser" title="Inverser départ et arrivée">⇅</button>
       </div>
@@ -255,10 +260,13 @@
 
     <div class="carte">
       <h2>Pourquoi</h2>
-      <label for="t-motif">Motif (obligatoire)</label>
-      <input id="t-motif" autocomplete="off" placeholder="ex. Achat verre chez …, livraison lampe à Mme …">
-      <label>Catégorie</label>
-      <div class="pastilles" id="t-categories"></div>
+      <div id="t-bloc-motif">
+        <label for="t-motif" id="t-motif-label">Motif (obligatoire)</label>
+        <input id="t-motif" autocomplete="off" placeholder="ex. Achat verre chez …, livraison lampe à Mme …">
+        <label>Catégorie</label>
+        <div class="pastilles" id="t-categories"></div>
+      </div>
+      <p class="aide" id="t-motif-etapes" hidden></p>
       <div class="ligne">
         <div><label for="t-date">Date</label><input type="date" id="t-date"></div>
         <div><label for="t-peage">Péage / parking (€)</label><input type="number" id="t-peage" min="0" step="0.01" inputmode="decimal" placeholder="facultatif"></div>
@@ -1048,7 +1056,7 @@ var SaisieAssistee = (function () {
   }
   ['t-depart', 't-arrivee'].forEach(function (id) {
     $(id).addEventListener('change', function () { majMemoriser(); calculerDistance(); sauverBrouillon(); });
-    $(id).addEventListener('input', function () { majMemoriser(); });
+    $(id).addEventListener('input', function () { majMemoriser(); majPourquoi(); });
   });
   $('t-km').addEventListener('input', function () {
     if (etat.etapes.length) return;
@@ -1061,17 +1069,30 @@ var SaisieAssistee = (function () {
      Départ → étape 1 → … → arrivée (→ départ si aller-retour). Chaque tronçon devient une
      ligne du journal Trajets, avec son motif et ses km : le total annuel ne change pas de
      nature, et chaque kilomètre reste justifié. Le motif principal (Pourquoi) est celui de
-     l'arrivée ; le retour reprend « Retour — motif principal ». */
+     l'arrivée ; le retour reprend « Retour — motif principal ».
+     v11 : avec des étapes, motif et catégorie quittent Pourquoi. Chaque étape a sa catégorie
+     puis son explication ; l'arrivée aussi (champs sous Arrivée), sauf circuit en boucle
+     (arrivée = départ) : le dernier tronçon prend « Retour — explication de la dernière étape ». */
+  function memeLieu(a, b) { return a.trim().toLowerCase() === b.trim().toLowerCase(); }
+  function enBoucle() {
+    return etat.etapes.length > 0 && $('t-arrivee').value.trim() !== '' && memeLieu($('t-depart').value, $('t-arrivee').value);
+  }
+  function majPourquoi() {
+    var etapes = etat.etapes.length > 0, boucle = enBoucle();
+    $('t-bloc-motif').hidden = etapes;
+    $('t-motif-etapes').hidden = !etapes;
+    $('t-motif-etapes').textContent = boucle
+      ? 'Circuit avec étapes : catégorie et explication sont celles de chaque étape ; le retour devient « Retour — explication de la dernière étape ».'
+      : 'Circuit avec étapes : catégorie et explication sont celles de chaque étape et de l\'arrivée (sous l\'Itinéraire).';
+    $('t-arrivee-motif').hidden = !etapes || boucle;
+  }
   function dessinerEtapes() {
     $('t-etapes').innerHTML = etat.etapes.map(function (e, i) {
       return '<div class="etape" data-etape="' + i + '"><div class="entete"><label>Étape ' + (i + 1) + '</label>' +
         '<button type="button" class="retirer" data-retirer="' + i + '" title="Retirer cette étape">✕</button></div>' +
         '<input class="etape-lieu" data-i="' + i + '" placeholder="Lieu, client ou adresse — tape pour chercher" value="' + echapper(e.lieu) + '">' +
-        '<input class="etape-motif" data-i="' + i + '" placeholder="Motif de cette étape (obligatoire)" value="' + echapper(e.motif) + '">' +
-        '<select class="etape-cat" data-i="' + i + '"><option value="">Catégorie : la même que l\'arrivée</option>' +
-        etat.categories.map(function (c) {
-          return '<option' + (e.categorie === c ? ' selected' : '') + '>' + echapper(c) + '</option>';
-        }).join('') + '</select>' +
+        '<select class="etape-cat" data-i="' + i + '">' + optionsCategories(e.categorie) + '</select>' +
+        '<input class="etape-motif" data-i="' + i + '" placeholder="Explication : ce qui a été fait (obligatoire)" value="' + echapper(e.motif) + '">' +
         '</div>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('.etape-lieu'), function (c) {
@@ -1082,7 +1103,17 @@ var SaisieAssistee = (function () {
     });
     $('t-ajouter-etape').textContent = etat.etapes.length ? '+ Ajouter une autre étape' : '+ Ajouter une étape';
     $('t-km').readOnly = etat.etapes.length > 0;
+    $('t-arr-cat').innerHTML = optionsCategories(etat.arrCat);
+    majPourquoi();
   }
+  function optionsCategories(choisie) {
+    return '<option value="">Catégorie (facultatif : celle habituelle du lieu)</option>' +
+      etat.categories.map(function (c) {
+        return '<option' + (choisie === c ? ' selected' : '') + '>' + echapper(c) + '</option>';
+      }).join('');
+  }
+  $('t-arr-cat').addEventListener('change', function () { etat.arrCat = this.value; sauverBrouillon(); });
+  $('t-arr-motif').addEventListener('input', sauverBrouillon);
   $('t-ajouter-etape').addEventListener('click', function () {
     etat.etapes.push({ lieu: '', motif: '' });
     dessinerEtapes();
@@ -1117,10 +1148,14 @@ var SaisieAssistee = (function () {
 
   /* Les tronçons du circuit, chacun avec son motif */
   function troncons() {
-    var motif = $('t-motif').value.trim();
+    var motif = $('t-arr-motif').value.trim(), boucle = enBoucle();
+    var derniere = etat.etapes[etat.etapes.length - 1] || {};
+    var fin = boucle
+      ? { lieu: $('t-arrivee').value.trim(), motif: derniere.motif && derniere.motif.trim() ? 'Retour — ' + derniere.motif.trim() : 'Retour', categorie: derniere.categorie || '' }
+      : { lieu: $('t-arrivee').value.trim(), motif: $('t-arr-motif').value.trim(), categorie: etat.arrCat || '' };
     var pts = [{ lieu: $('t-depart').value.trim() }].concat(etat.etapes.map(function (e) { return { lieu: e.lieu.trim(), motif: e.motif.trim(), categorie: e.categorie || '' }; }))
-      .concat([{ lieu: $('t-arrivee').value.trim(), motif: motif }]);
-    if (etat.ar) pts.push({ lieu: pts[0].lieu, motif: motif ? 'Retour — ' + motif : 'Retour' });
+      .concat([fin]);
+    if (etat.ar && !boucle) pts.push({ lieu: pts[0].lieu, motif: motif ? 'Retour — ' + motif : 'Retour' });
     var t = [];
     for (var i = 1; i < pts.length; i++) {
       var cle = (pts[i - 1].lieu + '→' + pts[i].lieu).toLowerCase();
@@ -1171,9 +1206,9 @@ var SaisieAssistee = (function () {
   });
 
   /* ── Brouillon : un trajet commencé survit à un rechargement ──────────── */
-  var CHAMPS = ['t-depart', 't-arrivee', 't-km', 't-motif', 't-peage', 't-note', 't-date', 't-nom-lieu'];
+  var CHAMPS = ['t-depart', 't-arrivee', 't-km', 't-motif', 't-peage', 't-note', 't-date', 't-nom-lieu', 't-arr-motif'];
   function sauverBrouillon() {
-    var b = { ar: etat.ar, categorie: etat.categorie, etapes: etat.etapes, kmMain: etat.kmMain };
+    var b = { ar: etat.ar, categorie: etat.categorie, etapes: etat.etapes, kmMain: etat.kmMain, arrCat: etat.arrCat || '' };
     CHAMPS.forEach(function (id) { b[id] = $(id).value; });
     ecrire(BROUILLON, JSON.stringify(b));
   }
@@ -1182,7 +1217,7 @@ var SaisieAssistee = (function () {
     if (!b || !(b['t-arrivee'] || b['t-motif'])) return;
     CHAMPS.forEach(function (id) { if (b[id]) $(id).value = b[id]; });
     etat.ar = b.ar !== false; etat.categorie = b.categorie || '';
-    etat.etapes = b.etapes || []; etat.kmMain = b.kmMain || {};
+    etat.etapes = b.etapes || []; etat.kmMain = b.kmMain || {}; etat.arrCat = b.arrCat || '';
     if (etat.etapes.length) { dessinerEtapes(); setTimeout(calculerCircuit, 0); }
     if (b['t-km']) $('t-detail').textContent = 'Trajet en cours de saisie, repris.';
     etat.calcul = b['t-km'] ? { cle: cleItineraire(), source: 'main' } : null;
@@ -1190,7 +1225,8 @@ var SaisieAssistee = (function () {
   ['t-motif', 't-peage', 't-note', 't-date', 't-nom-lieu'].forEach(function (id) { $(id).addEventListener('input', sauverBrouillon); });
 
   function viderFormulaire() {
-    ['t-arrivee', 't-km', 't-motif', 't-peage', 't-note', 't-nom-lieu'].forEach(function (id) { $(id).value = ''; });
+    ['t-arrivee', 't-km', 't-motif', 't-peage', 't-note', 't-nom-lieu', 't-arr-motif'].forEach(function (id) { $(id).value = ''; });
+    etat.arrCat = '';
     $('t-depart').value = etat.departHabituel;
     $('t-date').value = aujourdhui();
     etat.categorie = ''; etat.calcul = null;
@@ -1229,12 +1265,13 @@ var SaisieAssistee = (function () {
     for (var i = 0; i < etat.etapes.length; i++) {
       var e = etat.etapes[i];
       if (!e.lieu.trim()) { message('Indique le lieu de l\'étape ' + (i + 1) + ', ou retire-la.', 'erreur'); return; }
-      if (!e.motif.trim()) { message('Le motif de l\'étape ' + (i + 1) + ' est obligatoire.', 'erreur'); document.querySelectorAll('.etape-motif')[i].focus(); return; }
+      if (!e.motif.trim()) { message('L\'explication de l\'étape ' + (i + 1) + ' est obligatoire.', 'erreur'); document.querySelectorAll('.etape-motif')[i].focus(); return; }
     }
-    if (!$('t-motif').value.trim()) { message('Le motif de l\'arrivée est obligatoire (Pourquoi).', 'erreur'); $('t-motif').focus(); return; }
+    var boucle = enBoucle();
+    if (!boucle && !$('t-arr-motif').value.trim()) { message('L\'explication de l\'arrivée est obligatoire (sous Arrivée).', 'erreur'); $('t-arr-motif').focus(); return; }
     if (t.some(function (x) { return !(x.km > 0); })) { message('Il manque les km d\'un tronçon : complète-les sous la distance.', 'erreur'); return; }
     if (!$('t-date').value) { message('Indique la date.', 'erreur'); return; }
-    var data = { date: $('t-date').value, categorie: etat.categorie, vehicule: etat.vehicule,
+    var data = { date: $('t-date').value, categorie: '', vehicule: etat.vehicule,
       peage: $('t-peage').value === '' ? '' : Number($('t-peage').value), note: $('t-note').value.trim(),
       troncons: t.map(function (x) { return { depart: x.depart, arrivee: x.arrivee, km: x.km, motif: x.motif, categorie: x.categorie }; }) };
     occupe(bouton, true);
