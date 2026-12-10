@@ -18,7 +18,7 @@
  * servir l'ancienne indéfiniment : c'est le seul piège de ce fichier.
  */
 
-var VERSION = 'v24';  // v24 : bannière EKAYE en tête, partagée avec Stock Atelier, IK et Gabarits ; date et heure à côté de la version (07/12/2026) · v23 : section « Chez le client », tuile « Fiche d'intervention » (05/12/2026) · v22 : « Recherche de factures » devient la web app Apps Script, en fin de « Consulter », visible sur téléphone (12/11/2026) · v21 : tuile « Recherche de factures » (outil local du PC) en fin de « À l'atelier » (12/11/2026) · v20 : tuile « CRM clients » avant la Carte des clients (12/11/2026) · v18 : tuile « Envoi en dépôt » sous Pointage (09/10/2026)
+var VERSION = 'v25';  // v25 : tuile « Avancement EKAYE » (tableau de bord claude.ai) après Trello dans « Consulter » (10/12/2026) · v24 : bannière EKAYE en tête, partagée avec Stock Atelier, IK et Gabarits ; date et heure à côté de la version (07/12/2026) · v23 : section « Chez le client », tuile « Fiche d'intervention » (05/12/2026) · v22 : « Recherche de factures » devient la web app Apps Script, en fin de « Consulter », visible sur téléphone (12/11/2026) · v21 : tuile « Recherche de factures » (outil local du PC) en fin de « À l'atelier » (12/11/2026) · v20 : tuile « CRM clients » avant la Carte des clients (12/11/2026) · v18 : tuile « Envoi en dépôt » sous Pointage (09/10/2026)
 /* v17 : tuile « Coût de revient — Lampes » ; v16 : tuile « Trajets IK » (06/10/2026).
    Le commentaire était resté sur v16 quand VERSION est passée à v17 — une version qui
    ne se raconte pas ne se vérifie plus. */
