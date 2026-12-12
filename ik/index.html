@@ -194,7 +194,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v14</span><span class="date-version"> · 07/12/2026 17:24</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v15</span><span class="date-version"> · 12/12/2026 16:56</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -672,7 +672,7 @@ var SaisieAssistee = (function () {
     var l = b.l;
     var v = km <= 5000 ? km * l.a1 : km <= 20000 ? km * l.a2 + l.b2 : km * l.a3;
     if (vehicule.electrique) v *= 1.2;
-    return { montant: Math.round(v * 100) / 100, annee: b.annee };
+    return { montant: Math.round(v * 100) / 100, annee: b.annee, l: l };
   }
 
   /* ── Chargement ────────────────────────────────────────────────────────── */
@@ -1404,6 +1404,26 @@ var SaisieAssistee = (function () {
      Une page imprimable s'ouvre : « Enregistrer au format PDF » dans la fenêtre d'impression
      (ordinateur et téléphone). Tout est calculé ici, sur les trajets déjà chargés. */
   function dateFr(d) { return d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4); }
+  /* Barème de la puissance du véhicule (tranche appliquée en gras) et calcul posé (12/12),
+     pour que le comptable puisse refaire le compte. Mêmes seuils que ik(). */
+  function blocCalcul(v, km, res, an) {
+    var l = res.l, taux = function (x) { return Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 3 }); };
+    var rang = km <= 5000 ? 0 : km <= 20000 ? 1 : 2;
+    var tranches = [
+      ['Jusqu\'à 5 000 km', 'd × ' + taux(l.a1)],
+      ['De 5 001 à 20 000 km', 'd × ' + taux(l.a2) + ' + ' + euros(l.b2)],
+      ['Au-delà de 20 000 km', 'd × ' + taux(l.a3)]
+    ];
+    var classe = v.cv <= 3 ? '3 CV et moins' : v.cv >= 7 ? '7 CV et plus' : v.cv + ' CV';
+    return '<div class="calcul"><h2>Barème fiscal ' + res.annee + ', ' + classe + ' — ' + echapper(v.libelle || v.immat) + '</h2>' +
+      (res.annee !== an ? '<p class="note">Provisoire : le barème ' + an + ' n\'est pas encore saisi.</p>' : '') +
+      '<table><thead><tr><th>Distance annuelle (d)</th><th>Formule</th></tr></thead><tbody>' +
+      tranches.map(function (t, i) {
+        return '<tr' + (i === rang ? ' class="appliquee"' : '') + '><td>' + t[0] + (i === rang ? ' (tranche appliquée)' : '') + '</td><td>' + t[1] + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<p>Calcul : ' + (v.electrique ? '(' : '') + nombre(km, 1) + ' km × ' + taux([l.a1, l.a2, l.a3][rang]) + (rang === 1 ? ' + ' + euros(l.b2) : '') +
+      (v.electrique ? ') × 1,2 (véhicule électrique)' : '') + ' = <b>' + euros(res.montant) + '</b></p></div>';
+  }
   function exporterReleve() {
     var an = etat.anneeBilan || new Date().getFullYear();
     var liste = etat.trajets.filter(function (t) { return anneeDe(t) === an; })
@@ -1417,11 +1437,11 @@ var SaisieAssistee = (function () {
       var k = t.vehicule || (etat.vehicules[0] && etat.vehicules[0].immat) || '';
       parVeh[k] = (parVeh[k] || 0) + t.km;
     });
-    var total = 0, lignesVeh = [], anneeBareme = null;
+    var total = 0, lignesVeh = [], calculs = [], anneeBareme = null;
     Object.keys(parVeh).forEach(function (immat) {
       var v = etat.vehicules.filter(function (x) { return x.immat === immat; })[0];
       var res = ik(parVeh[immat], v, an);
-      if (res) { total += res.montant; anneeBareme = res.annee; }
+      if (res) { total += res.montant; anneeBareme = res.annee; calculs.push(blocCalcul(v, parVeh[immat], res, an)); }
       lignesVeh.push('<tr><td>' + echapper(v ? (v.libelle || immat) : immat) + (immat ? ' (' + echapper(immat) + ')' : '') + '</td><td>' +
         (v && v.cv ? v.cv + ' CV' + (v.electrique ? ' électrique' : '') : '—') + '</td><td class="n">' + nombre(parVeh[immat], 1) +
         ' km</td><td class="n">' + (res ? euros(res.montant) : '—') + '</td></tr>');
@@ -1438,6 +1458,7 @@ var SaisieAssistee = (function () {
       '.sous{color:#555;margin:0 0 14px}table{width:100%;border-collapse:collapse;margin:8px 0 14px}' +
       'th,td{border-bottom:1px solid #ccc;padding:4px 5px;text-align:left;vertical-align:top}th{background:#f1ece4;font-size:10px;text-transform:uppercase}' +
       'td.n,th.n{text-align:right;white-space:nowrap}tfoot td{font-weight:700;border-top:2px solid #111}small{color:#555}' +
+      'h2{font-size:12px;margin:12px 0 2px}.calcul{break-inside:avoid;margin:0 0 12px}.calcul table{width:auto;min-width:60%;margin:4px 0}.calcul p{margin:4px 0}.appliquee td{font-weight:700}' +
       '.total{font-size:14px;margin:6px 0}.note{color:#555;font-size:10px}.imprimer{margin:0 0 12px}' +
       '@media print{.imprimer{display:none}body{margin:0}@page{margin:12mm}thead{display:table-header-group}tr{break-inside:avoid}}' +
       '</style></head><body>' +
@@ -1447,7 +1468,8 @@ var SaisieAssistee = (function () {
       ' · ' + liste.length + ' trajets</p>' +
       '<table><thead><tr><th>Véhicule</th><th>Puissance</th><th class="n">Km</th><th class="n">IK</th></tr></thead><tbody>' + lignesVeh.join('') + '</tbody></table>' +
       '<p class="total">Total : <b>' + nombre(km, 1) + ' km</b> · IK <b>' + euros(total) + '</b>' + (peages ? ' · péages et parkings ' + euros(peages) : '') + '</p>' +
-      '<p class="note">' + (anneeBareme ? 'Barème fiscal ' + anneeBareme + (anneeBareme !== an ? ' (provisoire : celui de ' + an + ' n\'est pas encore publié)' : '') + ', appliqué au total annuel de chaque véhicule. ' : '') +
+      calculs.join('') +
+      '<p class="note">' + (anneeBareme ? 'Le barème s\'applique au total annuel de chaque véhicule, pas trajet par trajet. ' : '') +
       'Il couvre carburant, entretien, assurance et usure. Les péages et parkings s\'ajoutent sur justificatifs.</p>' +
       '<table><thead><tr><th>Date</th><th>Trajet</th><th>Motif</th><th>Catégorie</th><th class="n">Km</th><th class="n">Péage</th></tr></thead><tbody>' + corps +
       '</tbody><tfoot><tr><td colspan="4">Total ' + an + '</td><td class="n">' + nombre(km, 1) + '</td><td class="n">' + (peages ? euros(peages) : '') + '</td></tr></tfoot></table>' +
