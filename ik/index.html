@@ -114,6 +114,16 @@
     .etape .retirer { background: none; border: none; color: var(--text-3); font-size: 16px; cursor: pointer;
       min-width: 34px; min-height: 30px; border-radius: 8px; }
     .etape .retirer:hover { color: var(--rouge); }
+    /* Glisser-déposer des étapes (17/12) : poignée à gauche du titre, souris et doigt */
+    .etape .entete .titre { display: flex; align-items: center; gap: 4px; }
+    .etape .poignee { background: none; border: none; color: var(--text-3); font-size: 18px; line-height: 1;
+      min-width: 34px; min-height: 34px; border-radius: 8px; cursor: grab; touch-action: none; user-select: none;
+      -webkit-user-select: none; padding: 0; }
+    .etape .poignee:hover, .etape .poignee:focus-visible { color: var(--ek-clair); }
+    .etape.glisse { background: rgba(201,136,42,0.12); border-left-color: var(--ek-clair); border-radius: 8px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
+    .etape.glisse .poignee { cursor: grabbing; color: var(--ek-clair); }
+    body.glissement { user-select: none; -webkit-user-select: none; }
     .etape input + input, .etape select, .etape select + input { margin-top: 6px; }
     #t-arrivee-motif select, #t-arrivee-motif input { margin-top: 6px; }
     .troncons { display: grid; gap: 4px; margin-top: 6px; }
@@ -194,7 +204,7 @@
   <header>
     <a class="retour" href="/" aria-label="Retour au portail">←</a>
     <!-- Version vN : +1 à chaque mise en ligne, posée par outils/publier-page.js ik avec la date (07/12 : v8 = 8e publication). -->
-    <h1>Trajets IK <span class="version">v16</span><span class="date-version"> · 12/12/2026 16:58</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
+    <h1>Trajets IK <span class="version">v17</span><span class="date-version"> · 17/12/2026 12:07</span><span class="version" id="version-script"></span> <small id="etat">Chargement…</small></h1>
     <a class="icone-btn" href="https://docs.google.com/spreadsheets/d/1TfvmlVCQTVAEqCehHJZNS3N5WrA49SvlLQYloOEb4BQ/edit"
        target="_blank" rel="noopener" title="Ouvrir le classeur IK EKAYE">Classeur</a>
     <button class="icone-btn" id="actualiser" title="Recharger">↻</button>
@@ -1090,7 +1100,10 @@ var SaisieAssistee = (function () {
   }
   function dessinerEtapes() {
     $('t-etapes').innerHTML = etat.etapes.map(function (e, i) {
-      return '<div class="etape" data-etape="' + i + '"><div class="entete"><label>Étape ' + (i + 1) + '</label>' +
+      var poignee = etat.etapes.length > 1
+        ? '<button type="button" class="poignee" data-poignee="' + i + '" title="Glisser pour déplacer cette étape" aria-label="Déplacer l\'étape ' + (i + 1) + ' (flèches haut et bas)">⠿</button>'
+        : '';
+      return '<div class="etape" data-etape="' + i + '"><div class="entete"><span class="titre">' + poignee + '<label>Étape ' + (i + 1) + '</label></span>' +
         '<button type="button" class="retirer" data-retirer="' + i + '" title="Retirer cette étape">✕</button></div>' +
         '<input class="etape-lieu" data-i="' + i + '" placeholder="Lieu, client ou adresse — tape pour chercher" value="' + echapper(e.lieu) + '">' +
         '<select class="etape-cat" data-i="' + i + '">' + optionsCategories(e.categorie) + '</select>' +
@@ -1132,6 +1145,66 @@ var SaisieAssistee = (function () {
     if (!etat.etapes.length) { $('t-km').value = ''; }
     calculerDistance();
     sauverBrouillon();
+  });
+  /* Glisser-déposer : on tient la poignée ⠿ et on déplace l'étape parmi les autres.
+     L'ordre visible change pendant le geste ; au lâcher, etat.etapes suit et le circuit est recalculé. */
+  function reordonnerEtapes(ordre) {
+    var avant = etat.etapes;
+    if (ordre.every(function (v, k) { return v === k; })) return;
+    etat.etapes = ordre.map(function (k) { return avant[k]; });
+    dessinerEtapes();
+    etat.calcul = null;
+    calculerDistance();
+    sauverBrouillon();
+  }
+  var glisse = null;
+  $('t-etapes').addEventListener('pointerdown', function (e) {
+    var p = e.target.closest('[data-poignee]');
+    if (!p || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    var bloc = p.closest('.etape');
+    glisse = { bloc: bloc, poignee: p, id: e.pointerId, y: e.clientY };
+    try { p.setPointerCapture(e.pointerId); } catch (err) {}
+    bloc.classList.add('glisse');
+    document.body.classList.add('glissement');
+  });
+  function deplacerGlisse(y) {
+    var bloc = glisse.bloc, conteneur = $('t-etapes');
+    var prec = bloc.previousElementSibling, suiv = bloc.nextElementSibling, r;
+    if (prec) { r = prec.getBoundingClientRect(); if (y < r.top + r.height / 2) { conteneur.insertBefore(bloc, prec); return deplacerGlisse(y); } }
+    if (suiv) { r = suiv.getBoundingClientRect(); if (y > r.top + r.height / 2) { conteneur.insertBefore(suiv, bloc); return deplacerGlisse(y); } }
+  }
+  $('t-etapes').addEventListener('pointermove', function (e) {
+    if (!glisse || e.pointerId !== glisse.id) return;
+    e.preventDefault();
+    glisse.y = e.clientY;
+    deplacerGlisse(e.clientY);
+    /* Défilement près des bords de l'écran, pour les longs circuits sur le téléphone */
+    if (e.clientY < 70) window.scrollBy(0, -12);
+    else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 12);
+  });
+  function finGlisse(e) {
+    if (!glisse || (e && e.pointerId !== glisse.id)) return;
+    var ordre = Array.prototype.map.call($('t-etapes').querySelectorAll('.etape'), function (b) { return Number(b.getAttribute('data-etape')); });
+    glisse.bloc.classList.remove('glisse');
+    document.body.classList.remove('glissement');
+    glisse = null;
+    reordonnerEtapes(ordre);
+  }
+  $('t-etapes').addEventListener('pointerup', finGlisse);
+  $('t-etapes').addEventListener('pointercancel', finGlisse);
+  /* Au clavier : flèches haut/bas sur la poignée */
+  $('t-etapes').addEventListener('keydown', function (e) {
+    var p = e.target.closest('[data-poignee]');
+    if (!p || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    var i = Number(p.getAttribute('data-poignee')), j = e.key === 'ArrowUp' ? i - 1 : i + 1;
+    if (j < 0 || j >= etat.etapes.length) return;
+    var ordre = etat.etapes.map(function (x, k) { return k; });
+    ordre[i] = j; ordre[j] = i;
+    reordonnerEtapes(ordre);
+    var q = document.querySelector('[data-poignee="' + j + '"]');
+    if (q) q.focus();
   });
   $('t-etapes').addEventListener('input', function (e) {
     var c = e.target, i = Number(c.getAttribute('data-i'));
